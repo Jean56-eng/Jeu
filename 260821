@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Slime Fantasy World</title>
+
+<style>
+
+body{
+    margin:0;
+    overflow:hidden;
+    font-family:Arial;
+}
+
+canvas{ display:block; }
+
+/* MENU */
+#menu{
+    position:fixed;
+    inset:0;
+    background:linear-gradient(#1d3557,#0b1320);
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    z-index:999;
+    color:white;
+}
+
+#menu button{
+    padding:16px 40px;
+    font-size:20px;
+    border:none;
+    border-radius:12px;
+    background:limegreen;
+    color:white;
+    cursor:pointer;
+}
+
+/* UI */
+#ui{
+    position:absolute;
+    top:10px;
+    left:10px;
+    z-index:10;
+    color:white;
+}
+
+/* JOYSTICK */
+#joystickContainer{
+    position:absolute;
+    left:20px;
+    bottom:20px;
+    width:130px;
+    height:130px;
+    z-index:20;
+}
+
+#joystickBase{
+    width:130px;
+    height:130px;
+    border-radius:50%;
+    background:rgba(255,255,255,0.15);
+    position:relative;
+}
+
+#joystickStick{
+    width:55px;
+    height:55px;
+    border-radius:50%;
+    background:rgba(255,255,255,0.5);
+    position:absolute;
+    left:38px;
+    top:38px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<!-- MENU -->
+<div id="menu">
+    <h1>Slime Fantasy World</h1>
+    <button id="play">JOUER</button>
+</div>
+
+<!-- UI -->
+<div id="ui">
+    <button id="cam">Caméra</button>
+</div>
+
+<!-- JOYSTICK -->
+<div id="joystickContainer">
+    <div id="joystickBase">
+        <div id="joystickStick"></div>
+    </div>
+</div>
+
+<script type="module">
+
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.161/build/three.module.js";
+
+/* SCENE */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+/* CAMERA */
+const camera = new THREE.PerspectiveCamera(
+    75,
+    innerWidth/innerHeight,
+    0.1,
+    5000
+);
+
+/* RENDERER */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+/* LIGHT */
+scene.add(new THREE.AmbientLight(0xffffff,0.7));
+const sun = new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(100,200,100);
+scene.add(sun);
+
+/* GROUND */
+const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000,4000),
+    new THREE.MeshStandardMaterial({color:0x3d9b3d})
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+/* PLAYER */
+const player = new THREE.Group();
+scene.add(player);
+
+const slime = new THREE.Mesh(
+    new THREE.SphereGeometry(2,16,16),
+    new THREE.MeshStandardMaterial({color:0x55ff88})
+);
+player.add(slime);
+
+player.position.y = 2;
+
+/* HOUSE */
+const house = new THREE.Mesh(
+    new THREE.BoxGeometry(20,10,20),
+    new THREE.MeshStandardMaterial({color:0x8b5a2b})
+);
+house.position.set(50,5,50);
+scene.add(house);
+
+/* ===== WORLD SYSTEM ===== */
+
+const chunks = {};
+const torches = [];
+
+/* TREE */
+function createTree(x,z){
+
+    const g = new THREE.Group();
+
+    const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.5,0.7,5,6),
+        new THREE.MeshStandardMaterial({color:0x5c3a21})
+    );
+    trunk.position.y=2.5;
+
+    const leaves = new THREE.Mesh(
+        new THREE.SphereGeometry(3,8,8),
+        new THREE.MeshStandardMaterial({color:0x1f7a1f})
+    );
+    leaves.position.y=6;
+
+    g.add(trunk);
+    g.add(leaves);
+
+    g.position.set(x,0,z);
+    scene.add(g);
+}
+
+/* TORCH */
+function createTorch(x,z){
+
+    const light = new THREE.PointLight(0xffaa33,1,25);
+    light.position.set(x,4,z);
+    scene.add(light);
+
+    torches.push(light);
+}
+
+/* CHUNK */
+function generateChunk(cx,cz){
+
+    const key = cx+","+cz;
+    if(chunks[key]) return;
+
+    chunks[key]=true;
+
+    for(let i=0;i<10;i++){
+
+        createTree(
+            cx*200 + Math.random()*200,
+            cz*200 + Math.random()*200
+        );
+
+    }
+
+    if(Math.random()<0.25){
+
+        createTorch(
+            cx*200 + Math.random()*200,
+            cz*200 + Math.random()*200
+        );
+
+    }
+}
+
+/* UPDATE WORLD */
+function updateWorld(){
+
+    const size = 200;
+
+    const cx = Math.floor(player.position.x/size);
+    const cz = Math.floor(player.position.z/size);
+
+    for(let x=-2;x<=2;x++){
+        for(let z=-2;z<=2;z++){
+            generateChunk(cx+x,cz+z);
+        }
+    }
+}
+
+/* INPUT */
+const keys={};
+
+addEventListener("keydown",e=>{
+    keys[e.key.toLowerCase()]=true;
+});
+
+addEventListener("keyup",e=>{
+    keys[e.key.toLowerCase()]=false;
+});
+
+/* JOYSTICK */
+let jx=0,jy=0;
+let drag=false;
+
+const base=document.getElementById("joystickBase");
+const stick=document.getElementById("joystickStick");
+
+base.addEventListener("touchstart",()=>drag=true);
+
+addEventListener("touchend",()=>{
+    drag=false;
+    jx=jy=0;
+    stick.style.left="38px";
+    stick.style.top="38px";
+});
+
+addEventListener("touchmove",(e)=>{
+
+    if(!drag) return;
+
+    const t=e.touches[0];
+    const r=base.getBoundingClientRect();
+
+    let dx=t.clientX-(r.left+65);
+    let dy=t.clientY-(r.top+65);
+
+    const d=Math.hypot(dx,dy);
+
+    if(d>40){
+        dx=dx/d*40;
+        dy=dy/d*40;
+    }
+
+    stick.style.left=(38+dx)+"px";
+    stick.style.top=(38+dy)+"px";
+
+    jx=dx/40;
+    jy=dy/40;
+});
+
+/* CAMERA */
+let mode=3;
+
+document.getElementById("cam").onclick=()=>{
+    mode++;
+    if(mode>3) mode=1;
+};
+
+function updateCamera(){
+
+    const y=2;
+
+    if(mode===3){
+
+        camera.position.lerp(
+            new THREE.Vector3(player.position.x,y+10,player.position.z+18),
+            0.08
+        );
+
+        camera.lookAt(player.position.x,y,player.position.z);
+    }
+
+    else if(mode===2){
+
+        camera.position.lerp(
+            new THREE.Vector3(player.position.x,y+5,player.position.z+8),
+            0.08
+        );
+
+        camera.lookAt(player.position.x,y,player.position.z);
+    }
+
+    else{
+
+        camera.position.set(
+            player.position.x,
+            y+2,
+            player.position.z
+        );
+
+        camera.lookAt(player.position.x,y+2,player.position.z+10);
+    }
+}
+
+/* PLAYER */
+function updatePlayer(dt){
+
+    let x=0,z=0;
+
+    if(keys["z"]) z-=1;
+    if(keys["s"]) z+=1;
+    if(keys["q"]) x-=1;
+    if(keys["d"]) x+=1;
+
+    x+=jx;
+    z+=jy;
+
+    const l=Math.hypot(x,z);
+
+    if(l>0){
+
+        x/=l;
+        z/=l;
+
+        player.position.x+=x*25*dt;
+        player.position.z+=z*25*dt;
+
+        slime.scale.y=1+Math.sin(Date.now()*0.01)*0.05;
+    }
+}
+
+/* MENU */
+let started=false;
+
+document.getElementById("play").onclick=()=>{
+    document.getElementById("menu").style.display="none";
+    started=true;
+};
+
+/* LOOP */
+const clock=new THREE.Clock();
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    if(started){
+
+        const dt=clock.getDelta();
+
+        updatePlayer(dt);
+        updateCamera();
+        updateWorld();
+
+    }
+
+    renderer.render(scene,camera);
+}
+
+animate();
+
+/* RESIZE */
+addEventListener("resize",()=>{
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+});
+
+</script>
+
+</body>
+</html>
